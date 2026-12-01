@@ -26,6 +26,7 @@ const { execFileSync } = require('child_process');
 const { WebSocketServer } = require('ws');
 const mqtt = require('./mqtt');
 const { createWeather } = require('./weather');
+const { containerEnv, S6_ENV_DIR } = require('./s6env');
 
 /**
  * Configuration comes from Home Assistant's /data/options.json when running as
@@ -104,13 +105,22 @@ const WEATHER_ENTITY = String(pick('weather_entity', 'WEATHER_ENTITY', '') || ''
  * Home Assistant's API. As an add-on the Supervisor proxies it and supplies the
  * token; HA_URL/HA_TOKEN cover running the image directly with Docker.
  */
-const HA_BASE = process.env.SUPERVISOR_TOKEN
+// containerEnv, not process.env: under s6 the process sees neither, and the
+// token and time zone are exactly the variables it hides. See s6env.js.
+const SUPERVISOR_TOKEN = containerEnv('SUPERVISOR_TOKEN');
+const HA_URL = containerEnv('HA_URL');
+const HA_BASE = SUPERVISOR_TOKEN
   ? 'http://supervisor/core/api/'
-  : (process.env.HA_URL ? `${String(process.env.HA_URL).replace(/\/+$/, '')}/api/` : '');
-const HA_TOKEN = process.env.SUPERVISOR_TOKEN || process.env.HA_TOKEN || '';
+  : (HA_URL ? `${HA_URL.replace(/\/+$/, '')}/api/` : '');
+const HA_TOKEN = SUPERVISOR_TOKEN || containerEnv('HA_TOKEN');
 const weather = createWeather({
   baseUrl: HA_BASE, token: HA_TOKEN, entityId: WEATHER_ENTITY, city: WEATHER_CITY, log, vlog,
 });
+if (HA_TOKEN) {
+  // Worth saying out loud: under s6 the token is only visible in the directory,
+  // so "in the environment" is the unusual case and the interesting one.
+  log(`Home Assistant API access: token from ${process.env.SUPERVISOR_TOKEN ? 'the environment' : S6_ENV_DIR}`);
+}
 
 /**
  * The charger's on-screen clock. It gets UTC from /time/second and the zone
@@ -136,7 +146,7 @@ function isTimeZone(timeZone) {
 
 /** Home Assistant's own zone, and UTC only when even that is unusable. */
 function homeTimezone() {
-  const zone = weather.timeZone() || process.env.TZ || 'UTC';
+  const zone = weather.timeZone() || containerEnv('TZ') || 'UTC';
   return isTimeZone(zone) ? zone : 'UTC';
 }
 

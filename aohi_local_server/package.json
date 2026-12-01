@@ -1,13 +1,13 @@
 {
   "name": "aohi-local-server",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "description": "Run AOHI smart chargers entirely on your local network",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "lint": "eslint .",
-    "syntax": "node --check server.js && node --check mqtt.js && node --check weather.js && node --check check.js"
+    "syntax": "node --check server.js && node --check mqtt.js && node --check weather.js && node --check s6env.js && node --check check.js"
   },
   "dependencies": { "ws": "^8.23.1" },
   "devDependencies": {

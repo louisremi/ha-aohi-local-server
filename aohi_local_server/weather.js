@@ -17,6 +17,8 @@
  */
 'use strict';
 
+const { S6_ENV_DIR } = require('./s6env');
+
 // Home Assistant condition → weatherapi.com code, text and icon. The codes are
 // the ones the real cloud sent, so the firmware sees exactly what it always did.
 // Home Assistant reports a few things weatherapi has no code for; those are
@@ -185,7 +187,8 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
     start() {
       if (!enabled) {
         log('no Home Assistant API access, so the charger will show a fixed Sunny, 20°C. '
-          + 'Run as the add-on to pick the weather up from Home Assistant.');
+          + 'Run as the add-on to pick the weather up from Home Assistant. '
+          + `Looked in the environment and in ${S6_ENV_DIR}.`);
         return;
       }
       refresh();
