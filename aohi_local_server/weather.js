@@ -18,40 +18,44 @@
  *     built against and all it knows how to draw.
  */
 
-// Home Assistant condition → weatherapi.com code and text. The codes are the
-// ones the real cloud sent, so the firmware sees exactly what it always did.
+// Home Assistant condition → weatherapi.com code, text and icon. The codes are
+// the ones the real cloud sent, so the firmware sees exactly what it always did.
 // Home Assistant reports a few things weatherapi has no code for; those are
 // mapped to the nearest equivalent it can draw.
+//
+// The icon is weatherapi's own numbering, which is per code rather than derived
+// from it — code 1003 is icon 116 — so it belongs beside the code it draws.
 const CONDITIONS = {
-  'clear-night': { code: 1000, text: 'Clear', night: true },
-  cloudy: { code: 1006, text: 'Cloudy' },
-  exceptional: { code: 1009, text: 'Overcast' },
-  fog: { code: 1135, text: 'Fog' },
-  hail: { code: 1237, text: 'Ice pellets' },
-  lightning: { code: 1087, text: 'Thundery outbreaks possible' },
-  'lightning-rainy': { code: 1276, text: 'Moderate or heavy rain with thunder' },
-  partlycloudy: { code: 1003, text: 'Partly cloudy' },
-  pouring: { code: 1195, text: 'Heavy rain' },
-  rainy: { code: 1189, text: 'Moderate rain' },
-  snowy: { code: 1213, text: 'Light snow' },
-  'snowy-rainy': { code: 1204, text: 'Light sleet' },
-  sunny: { code: 1000, text: 'Sunny' },
-  windy: { code: 1003, text: 'Partly cloudy' },
-  'windy-variant': { code: 1006, text: 'Cloudy' },
+  'clear-night': { code: 1000, text: 'Clear', icon: 113, night: true },
+  cloudy: { code: 1006, text: 'Cloudy', icon: 119 },
+  exceptional: { code: 1009, text: 'Overcast', icon: 122 },
+  fog: { code: 1135, text: 'Fog', icon: 248 },
+  hail: { code: 1237, text: 'Ice pellets', icon: 350 },
+  lightning: { code: 1087, text: 'Thundery outbreaks possible', icon: 200 },
+  'lightning-rainy': { code: 1276, text: 'Moderate or heavy rain with thunder', icon: 389 },
+  partlycloudy: { code: 1003, text: 'Partly cloudy', icon: 116 },
+  pouring: { code: 1195, text: 'Heavy rain', icon: 308 },
+  rainy: { code: 1189, text: 'Moderate rain', icon: 302 },
+  snowy: { code: 1213, text: 'Light snow', icon: 326 },
+  'snowy-rainy': { code: 1204, text: 'Light sleet', icon: 317 },
+  sunny: { code: 1000, text: 'Sunny', icon: 113 },
+  windy: { code: 1003, text: 'Partly cloudy', icon: 116 },
+  'windy-variant': { code: 1006, text: 'Cloudy', icon: 119 },
 };
 
-// weatherapi.com draws each code with a numbered icon, and a separate set for
-// night. Only the day/night segment changes, the number stays.
-const ICONS = {
-  1000: 113, 1003: 116, 1006: 119, 1009: 122, 1087: 200, 1135: 248,
-  1189: 302, 1195: 308, 1204: 317, 1213: 326, 1237: 350, 1276: 389,
-};
+// weatherapi publishes a separate icon set for night; only that segment of the
+// path changes, the number stays.
+const iconUrl = (icon, night) =>
+  `//cdn.weatherapi.com/weather/64x64/${night ? 'night' : 'day'}/${icon}.png`;
 
-const iconUrl = (code, night) =>
-  `//cdn.weatherapi.com/weather/64x64/${night ? 'night' : 'day'}/${ICONS[code] || 113}.png`;
-
+// Served until the first reading arrives, and used for its temperatures if that
+// reading carries none.
 const PLACEHOLDER = {
-  condition: { text: 'Sunny', code: 1000, icon: iconUrl(1000, false) },
+  condition: {
+    text: CONDITIONS.sunny.text,
+    code: CONDITIONS.sunny.code,
+    icon: iconUrl(CONDITIONS.sunny.icon, false),
+  },
   temp_c: 20,
   temp_f: 68,
 };
@@ -121,13 +125,6 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
     // the caller keeps the previous one rather than inventing a condition.
     if (!known) throw new Error(`${id} is "${state.state}"`);
 
-    const attrs = state.attributes || {};
-    const value = Number(attrs.temperature);
-    const celsius = Number.isFinite(value)
-      ? (attrs.temperature_unit === '°F' ? (value - 32) * 5 / 9 : value)
-      : null;
-    const tempC = celsius === null ? PLACEHOLDER.temp_c : round1(celsius);
-
     // Night drives which icon set is drawn. clear-night is night by definition;
     // otherwise ask the sun, and assume day if it cannot be reached.
     let night = Boolean(known.night);
@@ -136,11 +133,28 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
       night = sun ? sun.state === 'below_horizon' : false;
     }
 
+    // temperature is optional on a Home Assistant weather entity, so a null here
+    // is a real answer, not a failure: the caller decides what to show instead.
+    const attrs = state.attributes || {};
+    const value = Number(attrs.temperature);
+    const celsius = Number.isFinite(value)
+      ? (attrs.temperature_unit === '°F' ? (value - 32) * 5 / 9 : value)
+      : null;
+
     return {
-      condition: { text: known.text, code: known.code, icon: iconUrl(known.code, night) },
-      temp_c: tempC,
-      temp_f: round1(tempC * 9 / 5 + 32),
+      condition: { text: known.text, code: known.code, icon: iconUrl(known.icon, night) },
+      temp_c: celsius === null ? null : round1(celsius),
+      temp_f: celsius === null ? null : round1(celsius * 9 / 5 + 32),
     };
+  }
+
+  // A condition this add-on can draw but no temperature to put beside it would
+  // be a real reading with an invented number, so a missing temperature keeps
+  // the last one shown — or the stand-in's, if there has never been a reading.
+  function withTemperatures(next) {
+    if (next.temp_c !== null) return next;
+    const previous = reading || PLACEHOLDER;
+    return { ...next, temp_c: previous.temp_c, temp_f: previous.temp_f };
   }
 
   function plan(delay) {
@@ -152,7 +166,7 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
   async function run() {
     if (!enabled) return;
     try {
-      reading = await loadReading();
+      reading = withTemperatures(await loadReading());
       if (lastError) log('weather from Home Assistant is back.');
       else vlog(`weather from Home Assistant: ${reading.condition.text}, ${reading.temp_c}°C`);
       lastError = '';
@@ -190,4 +204,4 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
   };
 }
 
-module.exports = { createWeather, PLACEHOLDER, iconUrl, CONDITIONS };
+module.exports = { createWeather };

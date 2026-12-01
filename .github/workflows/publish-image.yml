@@ -4,16 +4,19 @@ name: Publish add-on image
 # exactly the add-on version, not the git tag — so the version is read from
 # config.yaml here and the release tag is only checked against it.
 #
-# A monthly run rebuilds the *last released* version on top of a fresh base
-# image, which is how Node's security updates reach users without waiting for
-# the next release. It checks that release out rather than building main, so a
-# published version can never drift from the code it was cut from.
+# A monthly run rebuilds the *last released* code on top of a fresh base image
+# and republishes `latest` only, for people running the image by hand. Add-on
+# users are not reached by it: the Supervisor pulls `:<version>`, so a newer
+# Alpine and Node arrive with the next release. The run checks that release out
+# rather than building main, so what it publishes cannot drift from the code it
+# was cut from.
 
 on:
   release:
     types: [published]
-  # Lets the maintainer rebuild the current version by hand, e.g. to pick up a
-  # new base image or after making the package public.
+  # Republishing the current version by hand — to pick up a new base image early,
+  # or to retry a publish that failed. Unlike the monthly run this does publish
+  # the version tag, so the version it reads must be the one you mean to move.
   workflow_dispatch:
   schedule:
     - cron: "17 4 1 * *"

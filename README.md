@@ -116,7 +116,8 @@ Assistant's location name when `advanced.weather_city` is blank.
 
 The reading is refreshed every five minutes, and the last good one is kept if Home Assistant
 becomes unreachable — the charger carries on working either way. Until the first reading arrives
-the display shows a fixed Sunny, 20°C.
+the display shows a fixed Sunny, 20°C. A reading whose entity reports no temperature keeps the
+temperature already showing rather than inventing one, so the number never comes from nowhere.
 
 Under the add-on this happens through the Supervisor, which is why no configuration is needed.
 Running the image with plain Docker instead, point `HA_URL` and `HA_TOKEN` (a long-lived access
@@ -154,10 +155,12 @@ Two things are worth knowing:
 - The first publish creates a **private** GHCR package even though this repository is public.
   Change it once under the package's settings (Package settings → Danger Zone → Change
   visibility → Public); until then the Supervisor cannot pull it anonymously and installs fail.
-- The base image is `:latest`, so a rebuild is what brings in a new Alpine and Node. The workflow
-  therefore re-publishes the last release monthly on top of a fresh base, without waiting for a new
-  version. That refresh only moves the `latest` tag: published version tags are never rewritten.
-  Run it by hand (Actions → Publish add-on image → Run workflow) to do the same on demand.
+- The base image is `:latest`, so a rebuild is what brings in a new Alpine and Node. Add-on users
+  get that with the next release, because the Supervisor pulls `:<version>` and never `latest`. The
+  monthly run therefore only refreshes `latest`, from the last release's code, for people running
+  the image by hand; it does not move any version tag. Running the workflow by hand
+  (Actions → Publish add-on image → Run workflow) is for republishing the current version — it does
+  publish that version tag — so use it when that is what you mean.
 
 ## Credit
 
