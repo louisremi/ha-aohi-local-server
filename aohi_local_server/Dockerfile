@@ -12,6 +12,6 @@ WORKDIR /app
 # validated with `npm ci`, rather than whatever is newest at build time.
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY mqtt.js weather.js server.js check.js ./
+COPY mqtt.js weather.js s6env.js server.js check.js ./
 
 CMD ["node", "/app/server.js"]

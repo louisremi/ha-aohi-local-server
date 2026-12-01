@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.4
+
+**Weather from Home Assistant now works as an add-on.** It was reading `SUPERVISOR_TOKEN` and `TZ`
+from the process environment, and the Home Assistant base image does not put them there: it runs
+s6-overlay, which starts the add-on's command with an *empty* environment and moves everything the
+container was given into `/run/s6/container_environment`. Scripts that go through bashio import it
+back; a plain `node` command never does. So the token read as missing — the add-on logged "no Home
+Assistant API access" and kept the Sunny, 20 °C stand-in — and the clock fell back to UTC.
+
+Both are now read from that directory when the environment does not have them, and the log says
+which source the token came from. Nothing to configure, and no change for anyone whose
+installation was already working.
+
+
 ## 0.1.3
 
 **Installs are downloads now, not builds.** The add-on ships a prebuilt multi-arch image
