@@ -102,7 +102,7 @@ function parse(buf) {
       out.will = { topic: wt.value, payload: wm.value, qos: (cf >> 3) & 3, retain: Boolean(cf & 0x20) };
     }
     if (cf & 0x80) { const u = readString(buf, p); if (u) { out.username = u.value; p = u.next; } }
-    if (cf & 0x40) { const w = readString(buf, p); if (w) { out.password = w.value; p = w.next; } }
+    if (cf & 0x40) { const w = readString(buf, p); if (w) out.password = w.value; }
   } else if (type === TYPES.PUBLISH) {
     out.qos = (flags >> 1) & 3;
     out.retain = Boolean(flags & 1);
