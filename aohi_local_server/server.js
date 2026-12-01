@@ -101,30 +101,58 @@ const WEATHER_CITY = String(pickAdvanced('weather_city', 'WEATHER_CITY', '') || 
 const WEATHER_ENTITY = String(pick('weather_entity', 'WEATHER_ENTITY', '') || '');
 
 /**
+ * Home Assistant's API. As an add-on the Supervisor proxies it and supplies the
+ * token; HA_URL/HA_TOKEN cover running the image directly with Docker.
+ */
+const HA_BASE = process.env.SUPERVISOR_TOKEN
+  ? 'http://supervisor/core/api/'
+  : (process.env.HA_URL ? `${String(process.env.HA_URL).replace(/\/+$/, '')}/api/` : '');
+const HA_TOKEN = process.env.SUPERVISOR_TOKEN || process.env.HA_TOKEN || '';
+const weather = createWeather({
+  baseUrl: HA_BASE, token: HA_TOKEN, entityId: WEATHER_ENTITY, city: WEATHER_CITY, log, vlog,
+});
+
+/**
  * The charger's on-screen clock. It gets UTC from /time/second and the zone
  * from the time_zone/zone_offset fields of /weather/current; despite where they
  * travel, they have nothing to do with weather.
  *
- * "Home Assistant timezone" (the default) or blank follows Home Assistant: the
- * Supervisor passes its time zone to every add-on as TZ, and the API can be
- * asked directly. Any other value is an IANA zone.
+ * The default, "Home Assistant timezone", follows Home Assistant: its API if it
+ * has answered yet, else the TZ the Supervisor sets for every add-on.
  */
 const HA_TIMEZONE = 'Home Assistant timezone';
 let loggedTimezone = '';
-let rejectedTimezone = '';
-function resolveTimezone() {
-  let wanted = String(pickAdvanced('timezone', 'TIMEZONE', HA_TIMEZONE));
-  if (wanted === HA_TIMEZONE) wanted = weather.timeZone() || process.env.TZ || 'UTC';
-  let zone = 'UTC';
+let warnedTimezone = '';
+
+/** Whether Node.js knows this zone, which is what the clock needs from it. */
+function isTimeZone(timeZone) {
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: wanted });
-    zone = wanted;
+    new Intl.DateTimeFormat('en-US', { timeZone });
+    return true;
   } catch {
-    // Logged once per offending value: this runs on every request.
-    if (rejectedTimezone !== wanted) {
-      rejectedTimezone = wanted;
-      log(`unknown time zone "${wanted}"; falling back to UTC.`);
+    return false;
+  }
+}
+
+/** Home Assistant's own zone, and UTC only when even that is unusable. */
+function homeTimezone() {
+  const zone = weather.timeZone() || process.env.TZ || 'UTC';
+  return isTimeZone(zone) ? zone : 'UTC';
+}
+
+function resolveTimezone() {
+  const wanted = String(pickAdvanced('timezone', 'TIMEZONE', HA_TIMEZONE));
+  const chosen = Boolean(wanted) && wanted !== HA_TIMEZONE;
+  let zone = chosen && isTimeZone(wanted) ? wanted : '';
+  if (!zone) {
+    // Anything that is not a zone the clock can use follows Home Assistant,
+    // which is what that default means. A label reworded in config.yaml is
+    // therefore harmless rather than an hour wrong, and is reported once.
+    if (chosen && warnedTimezone !== wanted) {
+      warnedTimezone = wanted;
+      log(`time zone "${wanted}" is not an IANA zone; following Home Assistant.`);
     }
+    zone = homeTimezone();
   }
   if (zone !== loggedTimezone) {
     loggedTimezone = zone;
@@ -147,18 +175,6 @@ function zoneOffset(timeZone, at = new Date()) {
     parts.hour, parts.minute, parts.second);
   return Math.round((wall - Math.floor(at.getTime() / 1000) * 1000) / 1000);
 }
-
-/**
- * Home Assistant's API. As an add-on the Supervisor proxies it and supplies the
- * token; HA_URL/HA_TOKEN cover running the image directly with Docker.
- */
-const HA_BASE = process.env.SUPERVISOR_TOKEN
-  ? 'http://supervisor/core/api/'
-  : (process.env.HA_URL ? `${String(process.env.HA_URL).replace(/\/+$/, '')}/api/` : '');
-const HA_TOKEN = process.env.SUPERVISOR_TOKEN || process.env.HA_TOKEN || '';
-const weather = createWeather({
-  baseUrl: HA_BASE, token: HA_TOKEN, entityId: WEATHER_ENTITY, city: WEATHER_CITY, log, vlog,
-});
 
 // Guessing wrong here is expensive: the address below is what gets written into
 // a charger over Bluetooth, and only a factory reset takes it back.

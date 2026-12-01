@@ -1,5 +1,3 @@
-'use strict';
-
 /**
  * The weather the charger shows on its display, taken from Home Assistant.
  *
@@ -17,6 +15,7 @@
  *     translated to weatherapi.com codes, because that is what the firmware was
  *     built against and all it knows how to draw.
  */
+'use strict';
 
 // Home Assistant condition → weatherapi.com code, text and icon. The codes are
 // the ones the real cloud sent, so the firmware sees exactly what it always did.
@@ -80,7 +79,7 @@ const round1 = (n) => Math.round(n * 10) / 10;
  */
 function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
   const enabled = Boolean(baseUrl && token);
-  let site = { location_name: '', time_zone: '' };
+  let location = null;
   let chosen = entityId || '';
   let reading = null;
   let lastError = '';
@@ -95,15 +94,17 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
     return res.json();
   }
 
-  // Location and time zone change about never, so they are fetched once.
-  async function loadSite() {
-    if (site.location_name) return;
+  // Location and time zone change about never, so they are fetched once. The
+  // flag is what records that, not a field: a Home Assistant with no location
+  // name set would otherwise be asked again on every single refresh.
+  async function loadLocation() {
+    if (location) return;
     const config = await get('config');
-    site = {
-      location_name: String(config.location_name || ''),
-      time_zone: String(config.time_zone || ''),
+    location = {
+      name: String(config.location_name || ''),
+      timeZone: String(config.time_zone || ''),
     };
-    vlog(`Home Assistant is at "${site.location_name}", time zone ${site.time_zone || '(none)'}`);
+    vlog(`Home Assistant is at "${location.name}", time zone ${location.timeZone || '(none)'}`);
   }
 
   async function pickEntity() {
@@ -117,7 +118,7 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
   }
 
   async function loadReading() {
-    await loadSite();
+    await loadLocation();
     const id = await pickEntity();
     const state = await get(`states/${id}`);
     const known = CONDITIONS[state.state];
@@ -157,26 +158,26 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
     return { ...next, temp_c: previous.temp_c, temp_f: previous.temp_f };
   }
 
-  function plan(delay) {
+  function schedule(delay) {
     if (timer) clearTimeout(timer);
-    timer = setTimeout(run, delay);
+    timer = setTimeout(refresh, delay);
     timer.unref();
   }
 
-  async function run() {
+  async function refresh() {
     if (!enabled) return;
     try {
       reading = withTemperatures(await loadReading());
       if (lastError) log('weather from Home Assistant is back.');
       else vlog(`weather from Home Assistant: ${reading.condition.text}, ${reading.temp_c}°C`);
       lastError = '';
-      plan(REFRESH_MS);
+      schedule(REFRESH_MS);
     } catch (err) {
       // Logged once per distinct failure rather than every retry: a weather
       // integration that stays down would otherwise fill the log daily.
       if (err.message !== lastError) log(`weather from Home Assistant unavailable: ${err.message}`);
       lastError = err.message;
-      plan(RETRY_MS);
+      schedule(RETRY_MS);
     }
   }
 
@@ -187,20 +188,20 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
           + 'Run as the add-on to pick the weather up from Home Assistant.');
         return;
       }
-      run();
+      refresh();
     },
     /** What to put in the cloud's weather/current response. */
     snapshot() {
       const shown = reading || PLACEHOLDER;
       return {
-        city: city || site.location_name || 'Local',
+        city: city || (location && location.name) || 'Local',
         condition: shown.condition,
         temp_c: shown.temp_c,
         temp_f: shown.temp_f,
       };
     },
     /** Home Assistant's time zone, if it has been read yet. */
-    timeZone: () => site.time_zone,
+    timeZone: () => (location && location.timeZone) || '',
   };
 }
 
