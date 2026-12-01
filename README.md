@@ -22,6 +22,23 @@ Then pair a charger to it (see below) and add it to Home Assistant with the
 [AOHI Smart Charger integration](https://github.com/louisremi/ha-aohi-charger), choosing
 **Local server** when asked.
 
+Installing downloads a prebuilt image for your architecture — `amd64` (most PCs, NUCs and VMs) or
+`aarch64` (Raspberry Pi 4/5, Home Assistant Green/Yellow) — rather than compiling on your Home
+Assistant machine, so installing is a download rather than a compile. The images are built from this
+repository by GitHub Actions on every release, one for each architecture, and published together as
+a single multi-arch tag.
+
+Nothing is built locally, so to run the add-on from your own changes instead, delete the `image:`
+line from `config.yaml` in your fork and the Supervisor will build it on your machine as before.
+
+Without Home Assistant, the image also runs under plain Docker:
+
+```bash
+docker run -d --name aohi-local-server --network host \
+  -v /path/to/aohi-data:/data \
+  ghcr.io/louisremi/aohi-local-server:latest
+```
+
 ## What it is for
 
 The [AOHI Smart Charger integration](https://github.com/louisremi/ha-aohi-charger) normally talks
@@ -67,10 +84,10 @@ It should appear in the add-on log within a minute or two, as
 | `lan_ip` | *(blank)* | The address chargers use to reach Home Assistant. Blank means detect it automatically, which is right unless the machine has several networks. It is baked into the certificate. |
 | `http_port` | `8099` | Bootstrap endpoints (plain HTTP) |
 | `mqtt_port` | `8098` | MQTT broker (TLS WebSocket) |
-| `weather_city` | `Local` | Shown on the charger's own display |
-| `weather_tz` | `UTC` | Time zone reported to the charger |
-| `weather_offset` | `0` | UTC offset in seconds, e.g. `7200` for CEST |
+| `weather_entity` | *(blank)* | Which Home Assistant weather entity to show on the charger's display. Blank uses the first one found. |
 | `verbose` | `false` | Log every routed message. Noisy; for diagnosis only. |
+| `advanced.timezone` | `Home Assistant timezone` | The clock on the charger's display. The default follows Home Assistant's own time zone; any zone can be picked from the list, and daylight saving is handled either way. |
+| `advanced.weather_city` | *(blank)* | The place name on the charger's display. Blank uses Home Assistant's location name. |
 
 The add-on uses host networking, so the ports are those of the Home Assistant machine itself.
 
@@ -89,6 +106,26 @@ Topics and payloads are unchanged from the cloud, so anything that speaks the AO
 Full protocol notes are
 [here](https://github.com/louisremi/ha-aohi-charger/blob/main/tools/PROTOCOL.md).
 
+### The display
+
+The charger's screen shows a city, a condition and a temperature, which the cloud took from
+weatherapi.com. Here they come from Home Assistant instead: the weather entity named in
+`weather_entity`, or the first one it finds. Conditions are translated to weatherapi.com's own
+codes, because those are what the firmware knows how to draw, and the city falls back to Home
+Assistant's location name when `advanced.weather_city` is blank.
+
+The reading is refreshed every five minutes, and the last good one is kept if Home Assistant
+becomes unreachable — the charger carries on working either way. Until the first reading arrives
+the display shows a fixed Sunny, 20°C. A reading whose entity reports no temperature keeps the
+temperature already showing rather than inventing one, so the number never comes from nowhere.
+
+Under the add-on this happens through the Supervisor, which is why no configuration is needed.
+Running the image with plain Docker instead, point `HA_URL` and `HA_TOKEN` (a long-lived access
+token) at Home Assistant, or the display keeps the Sunny, 20°C stand-in.
+
+The clock on the display comes from the same response, which is why the time zone travels with the
+weather. It does not follow the weather otherwise.
+
 ## Checking it works
 
 From any machine with Node installed:
@@ -100,6 +137,30 @@ node check.js <home-assistant-ip> 8099 8098
 It reports whether the server is reachable, which chargers have registered, and whether a real
 command round-trip succeeds — three failures that look identical from Home Assistant but need
 different fixes.
+
+## Releasing
+
+The add-on is distributed as a prebuilt image, so the version in `aohi_local_server/config.yaml` and
+the published image tag must stay in step — the Supervisor asks for
+`ghcr.io/louisremi/aohi-local-server:<version>`, taken from that file.
+
+1. Bump `version` in `aohi_local_server/config.yaml` and add a CHANGELOG entry.
+2. Publish a GitHub release named after it (`v0.1.3` or `0.1.3`, either is accepted). The
+   **Publish add-on image** workflow builds both architectures, signs them, and publishes the
+   multi-arch tag. It fails rather than publishing if the release name and the version disagree.
+3. Nothing else: the add-on store picks the new version up from the repository.
+
+Two things are worth knowing:
+
+- The first publish creates a **private** GHCR package even though this repository is public.
+  Change it once under the package's settings (Package settings → Danger Zone → Change
+  visibility → Public); until then the Supervisor cannot pull it anonymously and installs fail.
+- The base image is `:latest`, so a rebuild is what brings in a new Alpine and Node. Add-on users
+  get that with the next release, because the Supervisor pulls `:<version>` and never `latest`. The
+  monthly run therefore only refreshes `latest`, from the last release's code, for people running
+  the image by hand; it does not move any version tag. Running the workflow by hand
+  (Actions → Publish add-on image → Run workflow) is for republishing the current version — it does
+  publish that version tag — so use it when that is what you mean.
 
 ## Credit
 

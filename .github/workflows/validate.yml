@@ -11,7 +11,7 @@ jobs:
     name: Add-on configuration
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: frenck/action-addon-linter@v2
         with:
           path: "./aohi_local_server"
@@ -23,8 +23,8 @@ jobs:
       matrix:
         node-version: ["20", "22"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
       - name: Install dependencies
@@ -41,7 +41,7 @@ jobs:
     name: Build and boot
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the image
         run: docker build -t aohi-local-server:ci ./aohi_local_server
 
@@ -54,8 +54,8 @@ jobs:
         run: |
           mkdir -p /tmp/data
           echo '{"lan_ip":"127.0.0.1","http_port":8099,"mqtt_port":8098,
-                 "weather_city":"Local","weather_tz":"UTC","weather_offset":0,
-                 "verbose":false}' > /tmp/data/options.json
+                 "weather_entity":"","verbose":false,
+                 "advanced":{"timezone":"UTC","weather_city":""}}' > /tmp/data/options.json
           docker run -d --name aohi-ci -v /tmp/data:/data \
             -p 8099:8099 -p 8098:8098 aohi-local-server:ci
 

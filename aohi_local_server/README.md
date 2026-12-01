@@ -18,6 +18,9 @@ which has to be enabled on your instance — add it by hand instead:
    `https://github.com/louisremi/ha-aohi-local-server`
 3. Install **AOHI Local Server**, then start it
 
+The add-on is installed from a prebuilt multi-arch image (`amd64` and `aarch64`), built from this
+repository by GitHub Actions on every release, so nothing is compiled on your machine.
+
 Then pair a charger to it (see below) and add it to Home Assistant with the
 [AOHI Smart Charger integration](https://github.com/louisremi/ha-aohi-charger), choosing
 **Local server** when asked.
@@ -66,10 +69,10 @@ It should appear in the add-on log within a minute or two, as
 | `lan_ip` | *(blank)* | The address chargers use to reach Home Assistant. Blank means detect it automatically, which is right unless the machine has several networks. It is baked into the certificate. |
 | `http_port` | `8099` | Bootstrap endpoints (plain HTTP) |
 | `mqtt_port` | `8098` | MQTT broker (TLS WebSocket) |
-| `weather_city` | `Local` | Shown on the charger's own display |
-| `weather_tz` | `UTC` | Time zone reported to the charger |
-| `weather_offset` | `0` | UTC offset in seconds, e.g. `7200` for CEST |
+| `weather_entity` | *(blank)* | Which Home Assistant weather entity to show on the charger's display. Blank uses the first one found. |
 | `verbose` | `false` | Log every routed message. Noisy; for diagnosis only. |
+| `advanced.timezone` | `Home Assistant timezone` | The clock on the charger's display. The default follows Home Assistant's own time zone; any zone can be picked from the list, and daylight saving is handled either way. |
+| `advanced.weather_city` | *(blank)* | The place name on the charger's display. Blank uses Home Assistant's location name. |
 
 The add-on uses host networking, so the ports are those of the Home Assistant machine itself.
 
@@ -87,6 +90,21 @@ The charger talks to two endpoints, both settable over Bluetooth:
 Topics and payloads are unchanged from the cloud, so anything that speaks the AOHI protocol works.
 Full protocol notes are
 [here](https://github.com/louisremi/ha-aohi-charger/blob/main/tools/PROTOCOL.md).
+
+### The display
+
+The charger's screen shows a city, a condition and a temperature, which the cloud took from
+weatherapi.com. Here they come from Home Assistant instead: the weather entity named in
+`weather_entity`, or the first one it finds. Conditions are translated to weatherapi.com's own
+codes, because those are what the firmware knows how to draw, and the city falls back to Home
+Assistant's location name when `advanced.weather_city` is blank.
+
+The reading is refreshed every five minutes, and the last good one is kept if Home Assistant
+becomes unreachable — the charger carries on working either way. Until the first reading arrives
+the display shows a fixed Sunny, 20°C.
+
+The clock on the display comes from the same response, which is why the time zone travels with the
+weather. It does not follow the weather otherwise.
 
 ## Checking it works
 

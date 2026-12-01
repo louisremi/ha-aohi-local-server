@@ -1,0 +1,26 @@
+configuration:
+  lan_ip:
+    name: LAN address
+    description: The address chargers use to reach Home Assistant. Leave blank to detect it automatically, unless the machine has several networks.
+  http_port:
+    name: Bootstrap port
+    description: The plain-HTTP port chargers fetch their configuration from.
+  mqtt_port:
+    name: Broker port
+    description: The TLS WebSocket port chargers connect to for control.
+  weather_entity:
+    name: Weather entity
+    description: Which Home Assistant weather entity to show on the charger's display. Leave blank to use the first one found.
+  verbose:
+    name: Verbose logging
+    description: Log every routed message. Noisy, and only for diagnosing a problem.
+  advanced:
+    name: Advanced
+    description: Seldom changed. Both entries follow Home Assistant unless you say otherwise.
+    fields:
+      timezone:
+        name: Time zone
+        description: The clock on the charger's display. Daylight saving is handled automatically.
+      weather_city:
+        name: City name
+        description: The place name shown on the charger's display. Leave blank to use Home Assistant's location name.
