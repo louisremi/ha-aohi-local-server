@@ -25,6 +25,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { WebSocketServer } = require('ws');
 const mqtt = require('./mqtt');
+const { createWeather } = require('./weather');
 
 /**
  * Configuration comes from Home Assistant's /data/options.json when running as
@@ -43,6 +44,17 @@ const pick = (key, env, fallback) => {
   if (opts[key] !== undefined && opts[key] !== '') return opts[key];
   if (process.env[env] !== undefined && process.env[env] !== '') return process.env[env];
   return fallback;
+};
+
+/**
+ * The "advanced" section holds the options most people never touch. They are
+ * read through here, but a flat spelling is still honoured so the environment
+ * variables used by plain `docker run` keep working.
+ */
+const ADVANCED = opts.advanced && typeof opts.advanced === 'object' ? opts.advanced : {};
+const pickAdvanced = (key, env, fallback) => {
+  if (ADVANCED[key] !== undefined && ADVANCED[key] !== '') return ADVANCED[key];
+  return pick(key, env, fallback);
 };
 
 /**
@@ -77,14 +89,76 @@ const LAN_IP = CONFIGURED_IP || LAN_CANDIDATES[0] || '';
 // /data is the add-on's persistent volume, so the certificate survives updates.
 const CERT_DIR = process.env.CERT_DIR
   || (fs.existsSync('/data') ? '/data/certs' : path.join(__dirname, 'certs'));
-const WEATHER_CITY = String(pick('weather_city', 'WEATHER_CITY', 'Local'));
-const WEATHER_TZ = String(pick('weather_tz', 'WEATHER_TZ', 'UTC'));
-const WEATHER_OFFSET = parseInt(pick('weather_offset', 'WEATHER_OFFSET', 0), 10);
 const VERBOSE = String(pick('verbose', 'VERBOSE', '')) === 'true'
   || process.env.VERBOSE === '1';
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const vlog = (...a) => { if (VERBOSE) log(...a); };
+
+// Weather shown on the charger's display. A blank weather_city means "use Home
+// Assistant's own location name", which is right far more often than not.
+const WEATHER_CITY = String(pickAdvanced('weather_city', 'WEATHER_CITY', '') || '');
+const WEATHER_ENTITY = String(pick('weather_entity', 'WEATHER_ENTITY', '') || '');
+
+/**
+ * The charger's on-screen clock. It gets UTC from /time/second and the zone
+ * from the time_zone/zone_offset fields of /weather/current; despite where they
+ * travel, they have nothing to do with weather.
+ *
+ * "Home Assistant timezone" (the default) or blank follows Home Assistant: the
+ * Supervisor passes its time zone to every add-on as TZ, and the API can be
+ * asked directly. Any other value is an IANA zone.
+ */
+const HA_TIMEZONE = 'Home Assistant timezone';
+let loggedTimezone = '';
+let rejectedTimezone = '';
+function resolveTimezone() {
+  let wanted = String(pickAdvanced('timezone', 'TIMEZONE', HA_TIMEZONE));
+  if (wanted === HA_TIMEZONE) wanted = weather.timeZone() || process.env.TZ || 'UTC';
+  let zone = 'UTC';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: wanted });
+    zone = wanted;
+  } catch {
+    // Logged once per offending value: this runs on every request.
+    if (rejectedTimezone !== wanted) {
+      rejectedTimezone = wanted;
+      log(`unknown time zone "${wanted}"; falling back to UTC.`);
+    }
+  }
+  if (zone !== loggedTimezone) {
+    loggedTimezone = zone;
+    log(`charger clock time zone: ${zone} (UTC offset ${zoneOffset(zone)} s)`);
+  }
+  return zone;
+}
+
+/**
+ * Seconds east of UTC in the chosen zone right now. Worked out per request
+ * rather than configured, so the clock follows daylight saving changes.
+ */
+function zoneOffset(timeZone, at = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23',
+    year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: 'numeric', second: 'numeric',
+  }).formatToParts(at).map((p) => [p.type, Number(p.value)]));
+  const wall = Date.UTC(parts.year, parts.month - 1, parts.day,
+    parts.hour, parts.minute, parts.second);
+  return Math.round((wall - Math.floor(at.getTime() / 1000) * 1000) / 1000);
+}
+
+/**
+ * Home Assistant's API. As an add-on the Supervisor proxies it and supplies the
+ * token; HA_URL/HA_TOKEN cover running the image directly with Docker.
+ */
+const HA_BASE = process.env.SUPERVISOR_TOKEN
+  ? 'http://supervisor/core/api/'
+  : (process.env.HA_URL ? `${String(process.env.HA_URL).replace(/\/+$/, '')}/api/` : '');
+const HA_TOKEN = process.env.SUPERVISOR_TOKEN || process.env.HA_TOKEN || '';
+const weather = createWeather({
+  baseUrl: HA_BASE, token: HA_TOKEN, entityId: WEATHER_ENTITY, city: WEATHER_CITY, log, vlog,
+});
 
 // Guessing wrong here is expensive: the address below is what gets written into
 // a charger over Bluetooth, and only a factory reset takes it back.
@@ -306,10 +380,11 @@ function bootstrapHandler(req, res) {
       payload = { code: 0, msg: 'ok', data: Math.floor(Date.now() / 1000) };
 
     } else if (url.includes('/weather/current')) {
+      // The clock's zone rides along in this response, exactly as it does in the
+      // cloud's, even though it has nothing to do with the weather.
+      const timeZone = resolveTimezone();
       payload = { code: 0, msg: 'ok', data: {
-        city: WEATHER_CITY,
-        condition: { text: 'Sunny', icon: '//cdn.weatherapi.com/weather/64x64/day/113.png', code: 1000 },
-        temp_c: 20, temp_f: 68, time_zone: WEATHER_TZ, zone_offset: WEATHER_OFFSET } };
+        ...weather.snapshot(), time_zone: timeZone, zone_offset: zoneOffset(timeZone) } };
 
     } else if (url.startsWith('/local/devices')) {
       // Not part of AOHI's API: how the Home Assistant integration discovers
@@ -327,6 +402,8 @@ function bootstrapHandler(req, res) {
 }
 
 /* ------------------------------------------------------------------ boot -- */
+
+weather.start();
 
 const { cert, key } = ensureCert();
 const tls = { cert: fs.readFileSync(cert), key: fs.readFileSync(key) };

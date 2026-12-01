@@ -1,0 +1,28 @@
+version: 2
+
+updates:
+  # The server's dependencies: `ws` at runtime, eslint and friends for CI.
+  # aohi_local_server/package-lock.json is installed by the image build, so a
+  # bump here reaches users with the next published image.
+  - package-ecosystem: npm
+    directory: /aohi_local_server
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # One pull request for the lot: they are checked together by the validate
+      # workflow anyway, which lints, builds the image and boots it.
+      all:
+        patterns:
+          - "*"
+
+  # Keep the workflows' actions current — the publish workflow pins
+  # home-assistant/builder and actions/checkout by tag.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      all:
+        patterns:
+          - "*"

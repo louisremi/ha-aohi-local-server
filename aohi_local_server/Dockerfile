@@ -1,3 +1,5 @@
+# The Supervisor and the publish workflow both pass this in, per architecture.
+# The default is only for a plain `docker build` on an x86 machine.
 ARG BUILD_FROM=ghcr.io/home-assistant/amd64-base:latest
 FROM ${BUILD_FROM}
 
@@ -10,6 +12,6 @@ WORKDIR /app
 # validated with `npm ci`, rather than whatever is newest at build time.
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
-COPY mqtt.js server.js check.js ./
+COPY mqtt.js weather.js server.js check.js ./
 
 CMD ["node", "/app/server.js"]

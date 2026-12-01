@@ -1,0 +1,149 @@
+name: Publish add-on image
+
+# The Supervisor pulls `image:version` from config.yaml — the image tag has to be
+# exactly the add-on version, not the git tag — so the version is read from
+# config.yaml here and the release tag is only checked against it.
+#
+# A monthly run rebuilds the *last released* version on top of a fresh base
+# image, which is how Node's security updates reach users without waiting for
+# the next release. It checks that release out rather than building main, so a
+# published version can never drift from the code it was cut from.
+
+on:
+  release:
+    types: [published]
+  # Lets the maintainer rebuild the current version by hand, e.g. to pick up a
+  # new base image or after making the package public.
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 1 * *"
+
+env:
+  ARCHITECTURES: '["amd64", "aarch64"]'
+  IMAGE_NAME: aohi-local-server
+  CONFIG: aohi_local_server/config.yaml
+
+permissions:
+  contents: read
+
+jobs:
+  init:
+    name: Read the version
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      version: ${{ steps.version.outputs.version }}
+      tags: ${{ steps.version.outputs.tags }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The scheduled run checks out a tag, which needs the tags locally.
+          fetch-depth: 0
+
+      # Only the monthly refresh does this: it rebuilds what was actually
+      # released, not whatever has landed on main since.
+      - name: Check out the latest release
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --json tagName -q .tagName)
+          echo "rebuilding $tag"
+          git checkout --force "tags/$tag"
+
+      - name: Read the version
+        id: version
+        run: |
+          version=$(yq -r '.version' "$CONFIG")
+          case "$version" in
+            ''|null) echo "::error::$CONFIG has no version"; exit 1 ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # The monthly refresh only moves `latest`, so that a published version
+          # tag keeps pointing at the code it was cut from. A release, or a manual
+          # run, publishes both; the Supervisor only ever pulls the version tag.
+          {
+            echo "tags<<EOF"
+            if [ "${{ github.event_name }}" != "schedule" ]; then
+              echo "$version"
+            fi
+            echo "latest"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check the release tag matches config.yaml
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "${TAG#v}" != "$VERSION" ]; then
+            echo "::error::release $TAG does not match version $VERSION in $CONFIG"
+            echo "The Supervisor would look for a $VERSION image that was never published."
+            exit 1
+          fi
+
+      - name: Build matrix
+        id: matrix
+        uses: home-assistant/builder/actions/prepare-multi-arch-matrix@2026.09.0
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          image-name: ${{ env.IMAGE_NAME }}
+
+  build:
+    name: Build ${{ matrix.arch }}
+    # The version, and whether the platform will accept it, must be settled
+    # before anything is pushed.
+    needs: init
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write # Cosign signs without a key, using GitHub's OIDC token.
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.init.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check out the latest release
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --json tagName -q .tagName)
+          git checkout --force "tags/$tag"
+
+      - name: Build and push
+        uses: home-assistant/builder/actions/build-image@2026.09.0
+        with:
+          arch: ${{ matrix.arch }}
+          image: ${{ matrix.image }}
+          image-tags: ${{ needs.init.outputs.tags }}
+          version: ${{ needs.init.outputs.version }}
+          push: "true"
+          context: ./aohi_local_server
+          # The action passes BUILD_ARCH and BUILD_VERSION but no base image: the
+          # Dockerfile's own default is amd64, so each architecture states its
+          # own. `:latest` is deliberate — a rebuild is what picks up a new
+          # Alpine and Node.
+          build-args: |
+            BUILD_FROM=ghcr.io/home-assistant/${{ matrix.arch }}-base:latest
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+
+  manifest:
+    name: Publish the multi-arch manifest
+    needs: [init, build]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      packages: write
+    steps:
+      - name: Publish
+        uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.09.0
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          image-name: ${{ env.IMAGE_NAME }}
+          image-tags: ${{ needs.init.outputs.tags }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}

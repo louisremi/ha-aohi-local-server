@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.1.3
+
+**Installs are downloads now, not builds.** The add-on ships a prebuilt multi-arch image
+(`ghcr.io/louisremi/aohi-local-server`) for `amd64` and `aarch64`, published by CI on every release,
+so installing no longer compiles on your Home Assistant machine and leaves nothing behind. The
+version you see in the store is exactly the image you get.
+
+**The charger's display now shows the weather from Home Assistant** instead of a fixed Sunny,
+20 °C. The add-on reads a weather entity — the one named in `weather_entity`, or the first it finds
+— and translates its condition, temperature and the location name into the shape the firmware
+expects. The reading is refreshed every five minutes and the last good one is kept if Home
+Assistant is unreachable, so the display never goes blank. `weather_entity` blank and
+`advanced.weather_city` blank are both the right choice unless you have several weather entities
+or want a different place name on the screen.
+
+This needs `homeassistant_api` access, which the add-on now asks for.
+
+**`weather_tz` and `weather_offset` are replaced by a single `timezone` option**, a drop-down of
+every IANA time zone, now tucked into an **Advanced** section along with `weather_city`. Despite
+travelling in the cloud's weather response, those fields only ever set the **clock on the charger's
+display**.
+
+- Its default, **Home Assistant timezone**, follows Home Assistant's own time zone, instead of
+  defaulting to UTC.
+- The UTC offset is no longer entered by hand: it is worked out from the zone on every request, so
+  the clock now follows daylight saving changes. A fixed `weather_offset` of `7200` was an hour out
+  all winter.
+
+If you had set `weather_tz`, pick the same zone in **Advanced → Time zone**; `weather_offset` can be
+forgotten, and so can `weather_city` unless you want a name other than Home Assistant's own.
+
 ## 0.1.2
 
 The **BLE provisioning tool now lives here**, at
