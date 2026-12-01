@@ -133,6 +133,13 @@ jobs:
           # Alpine and Node.
           build-args: |
             BUILD_FROM=ghcr.io/home-assistant/${{ matrix.arch }}-base:latest
+          # The action sets io.hass.arch and io.hass.version, but no type, so the
+          # image would otherwise inherit "base" from the base image and describe
+          # itself as something it is not. Home Assistant builds add-ons with
+          # "app"; the name and description stay in config.yaml, where the
+          # Supervisor reads them, rather than being copied here to drift.
+          labels: |
+            io.hass.type=app
           container-registry-password: ${{ secrets.GITHUB_TOKEN }}
 
   manifest:
@@ -144,6 +151,21 @@ jobs:
       packages: write
     steps:
       - name: Publish
+        id: publish
+        # A package that does not exist yet cannot be written to: GHCR refuses the
+        # push that creates it, and only afterwards does GITHUB_TOKEN have a
+        # package to write to. That is what failed the very first release, and a
+        # retry fixed it, so the retry is the mechanism rather than the story.
+        continue-on-error: true
+        uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.09.0
+        with:
+          architectures: ${{ env.ARCHITECTURES }}
+          image-name: ${{ env.IMAGE_NAME }}
+          image-tags: ${{ needs.init.outputs.tags }}
+          container-registry-password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish again, now that the package exists
+        if: steps.publish.outcome == 'failure'
         uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.09.0
         with:
           architectures: ${{ env.ARCHITECTURES }}
