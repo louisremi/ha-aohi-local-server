@@ -44,6 +44,31 @@ const CONDITIONS = {
   'windy-variant': { code: 1006, text: 'Cloudy', icon: 119 },
 };
 
+// weatherapi's codes, in the order the condition sweep walks them, with the text
+// and icon it sends for each. The firmware picks its glyph from the code, and
+// not from `text` or `icon`: a night-time 1135 (Fog) was drawn as a bright sun.
+// So the only way to learn which glyphs it really has is to send each code and
+// watch the screen.
+const SWEEP = [
+  { code: 1000, text: 'Sunny', icon: 113 },
+  { code: 1003, text: 'Partly cloudy', icon: 116 },
+  { code: 1006, text: 'Cloudy', icon: 119 },
+  { code: 1009, text: 'Overcast', icon: 122 },
+  { code: 1030, text: 'Mist', icon: 143 },
+  { code: 1135, text: 'Fog', icon: 248 },
+  { code: 1183, text: 'Light rain', icon: 296 },
+  { code: 1189, text: 'Moderate rain', icon: 302 },
+  { code: 1195, text: 'Heavy rain', icon: 308 },
+  { code: 1087, text: 'Thundery outbreaks possible', icon: 200 },
+  { code: 1276, text: 'Moderate or heavy rain with thunder', icon: 389 },
+  { code: 1204, text: 'Light sleet', icon: 317 },
+  { code: 1213, text: 'Light snow', icon: 326 },
+  { code: 1225, text: 'Heavy snow', icon: 338 },
+  { code: 1237, text: 'Ice pellets', icon: 350 },
+  { code: 1240, text: 'Light rain shower', icon: 353 },
+];
+const SWEEP_MS = 10 * 1000;
+
 // weatherapi publishes a separate icon set for night; only that segment of the
 // path changes, the number stays.
 const iconUrl = (icon, night) =>
@@ -70,22 +95,56 @@ const TIMEOUT_MS = 10 * 1000;
 const round1 = (n) => Math.round(n * 10) / 10;
 
 /**
+ * "1189" forces code 1189 with weatherapi's own text; "1189:Sunny" forces the
+ * same code with the text given. Sending one code under two texts is how to tell
+ * a firmware that draws from `code` apart from one that draws from `text`.
+ * Anything that does not begin with a code is worth one log line, not a crash.
+ */
+function parseOverride(value, log) {
+  const typed = String(value || '').trim();
+  if (!typed) return null;
+  const [head, ...rest] = typed.split(':');
+  const code = Number(head.trim());
+  if (!Number.isInteger(code) || code <= 0) {
+    log(`condition_override "${typed}" is not a weatherapi code; ignoring it.`);
+    return null;
+  }
+  // An unfamiliar code still gets a text and an icon, because the response shape
+  // is fixed: the number stands in for the text, which the display never shows,
+  // and Sunny's icon will do, since the firmware draws from the code anyway.
+  const known = SWEEP.find((c) => c.code === code);
+  const given = rest.join(':').trim();
+  return {
+    code,
+    text: given || (known && known.text) || String(code),
+    icon: known ? known.icon : SWEEP[0].icon,
+  };
+}
+
+/**
  * @param {object} opts
  * @param {string} opts.baseUrl  Home Assistant API root, with trailing slash.
  * @param {string} opts.token    Supervisor or long-lived access token.
  * @param {string} opts.entityId Weather entity to read; blank picks the first.
  * @param {string} opts.city     City to display; blank uses Home Assistant's
  *                               location name.
+ * @param {string} opts.conditionOverride  "code" or "code:text" to force.
+ * @param {boolean} opts.conditionSweep    Cycle weatherapi's codes on the display.
  * @param {Function} opts.log
  * @param {Function} opts.vlog
  */
-function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
+function createWeather({
+  baseUrl, token, entityId, city, log, vlog, conditionOverride, conditionSweep,
+}) {
   const enabled = Boolean(baseUrl && token);
+  const override = parseOverride(conditionOverride, log);
   let location = null;
   let chosen = entityId || '';
   let reading = null;
   let lastError = '';
   let timer = null;
+  let sweepIndex = 0;
+  let sweepTimer = null;
 
   async function get(path) {
     const res = await fetch(new URL(path, baseUrl), {
@@ -183,8 +242,50 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
     }
   }
 
+  // The sweep is about the display, not about Home Assistant, so it runs even
+  // when there is no API to read and whether or not a charger is asking. The
+  // timer is unref'd so it can never be the reason the process stays alive.
+  function startSweep() {
+    if (!conditionSweep || sweepTimer) return;
+    if (override) log('condition_sweep is on, so condition_override is ignored.');
+    log(`condition sweep: a weatherapi code every ${SWEEP_MS / 1000} s, `
+      + 'shown as the city. Turn it off once the display has been filmed.');
+    sweepTimer = setInterval(() => {
+      sweepIndex = (sweepIndex + 1) % SWEEP.length;
+    }, SWEEP_MS);
+    sweepTimer.unref();
+  }
+
+  /**
+   * What override and sweep put on the display, or null when neither is set.
+   * The sweep wins: it is the thing actually walking the codes.
+   */
+  function forcedDisplay() {
+    if (conditionSweep) {
+      const frame = SWEEP[sweepIndex];
+      // The code is the label: every frame of a filmed display names itself, and
+      // weather_city is overridden so it cannot hide that. Day icons throughout,
+      // because this walks codes rather than a real sky and the icon is ignored.
+      return {
+        city: String(frame.code),
+        condition: { text: frame.text, code: frame.code, icon: iconUrl(frame.icon, false) },
+      };
+    }
+    if (override) {
+      return {
+        condition: {
+          text: override.text,
+          code: override.code,
+          icon: iconUrl(override.icon, false),
+        },
+      };
+    }
+    return null;
+  }
+
   return {
     start() {
+      startSweep();
       if (!enabled) {
         log('no Home Assistant API access, so the charger will show a fixed Sunny, 20°C. '
           + 'Run as the add-on to pick the weather up from Home Assistant. '
@@ -196,9 +297,10 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
     /** What to put in the cloud's weather/current response. */
     snapshot() {
       const shown = reading || PLACEHOLDER;
+      const forced = forcedDisplay();
       return {
-        city: city || (location && location.name) || 'Local',
-        condition: shown.condition,
+        city: (forced && forced.city) || city || (location && location.name) || 'Local',
+        condition: forced ? forced.condition : shown.condition,
         temp_c: shown.temp_c,
         temp_f: shown.temp_f,
       };
@@ -208,4 +310,4 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
   };
 }
 
-module.exports = { createWeather };
+module.exports = { createWeather, CONDITIONS, iconUrl };

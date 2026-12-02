@@ -100,6 +100,12 @@ const vlog = (...a) => { if (VERBOSE) log(...a); };
 // Assistant's own location name", which is right far more often than not.
 const WEATHER_CITY = String(pickAdvanced('weather_city', 'WEATHER_CITY', '') || '');
 const WEATHER_ENTITY = String(pick('weather_entity', 'WEATHER_ENTITY', '') || '');
+// Debugging aids for the display: one forced weatherapi code, or a sweep
+// through all of them. Both are off by default and change nothing until set.
+const CONDITION_OVERRIDE = String(
+  pickAdvanced('condition_override', 'CONDITION_OVERRIDE', '') || '');
+const CONDITION_SWEEP = String(
+  pickAdvanced('condition_sweep', 'CONDITION_SWEEP', false)) === 'true';
 
 /**
  * Home Assistant's API. As an add-on the Supervisor proxies it and supplies the
@@ -115,6 +121,7 @@ const HA_BASE = SUPERVISOR_TOKEN
 const HA_TOKEN = SUPERVISOR_TOKEN || containerEnv('HA_TOKEN');
 const weather = createWeather({
   baseUrl: HA_BASE, token: HA_TOKEN, entityId: WEATHER_ENTITY, city: WEATHER_CITY, log, vlog,
+  conditionOverride: CONDITION_OVERRIDE, conditionSweep: CONDITION_SWEEP,
 });
 if (HA_TOKEN) {
   // Worth saying out loud: under s6 the token is only visible in the directory,

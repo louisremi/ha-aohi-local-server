@@ -88,6 +88,8 @@ It should appear in the add-on log within a minute or two, as
 | `verbose` | `false` | Log every routed message. Noisy; for diagnosis only. |
 | `advanced.timezone` | `Home Assistant timezone` | The clock on the charger's display. The default follows Home Assistant's own time zone; any zone can be picked from the list, and daylight saving is handled either way. |
 | `advanced.weather_city` | *(blank)* | The place name on the charger's display. Blank uses Home Assistant's location name. |
+| `advanced.condition_override` | *(blank)* | Force one weatherapi condition code onto the display, as `1189`, or `1189:Sunny` to send your own text in place of weatherapi's. For diagnosing what the display draws; leave blank normally. |
+| `advanced.condition_sweep` | `false` | Cycle the display through weatherapi condition codes every 10 seconds, with the code itself shown as the city. For finding out which conditions the firmware can draw. |
 
 The add-on uses host networking, so the ports are those of the Home Assistant machine itself.
 
@@ -125,6 +127,19 @@ token) at Home Assistant, or the display keeps the Sunny, 20°C stand-in.
 
 The clock on the display comes from the same response, which is why the time zone travels with the
 weather. It does not follow the weather otherwise.
+
+#### Finding out what the display can draw
+
+If a condition is drawn as the wrong icon — a night-time Fog came back as a bright sun — the
+firmware is choosing a glyph from the code with a table of its own, and may only have a handful.
+Turn on `advanced.condition_sweep` and the display walks through weatherapi's codes, one every ten
+seconds, with the code shown where the city normally is, so every frame of a filmed display labels
+itself. A couple of minutes of video is enough to see which codes have a glyph. It is a diagnostic,
+not a setting: switch it off afterwards.
+
+`advanced.condition_override` pins one code instead, as `1189` to send weatherapi's own text or
+`1189:Sunny` to send a text of your choosing. Sending the same code under two texts is what tells
+whether the firmware reads `code` or `text`.
 
 ## Checking it works
 

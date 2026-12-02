@@ -16,7 +16,7 @@ configuration:
     description: Log every routed message. Noisy, and only for diagnosing a problem.
   advanced:
     name: Advanced
-    description: Seldom changed. Both entries follow Home Assistant unless you say otherwise.
+    description: Seldom changed. The time zone and city name follow Home Assistant unless you say otherwise.
     fields:
       timezone:
         name: Time zone
@@ -24,3 +24,9 @@ configuration:
       weather_city:
         name: City name
         description: The place name shown on the charger's display. Leave blank to use Home Assistant's location name.
+      condition_override:
+        name: Condition override
+        description: Force a weatherapi condition code on the display, as "1189" or "1189:Sunny" to send a text of your own. Leave blank to show Home Assistant's weather.
+      condition_sweep:
+        name: Condition sweep
+        description: Cycle through weatherapi condition codes every 10 seconds, with the code shown as the city. For finding out which conditions the charger can draw. Turn it off when done.
