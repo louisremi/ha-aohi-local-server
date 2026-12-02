@@ -161,8 +161,7 @@ the published image tag must stay in step — the Supervisor asks for
 
 1. Bump `version` in `aohi_local_server/config.yaml` and add a CHANGELOG entry.
 2. Publish a GitHub release named after it (`v0.1.3` or `0.1.3`, either is accepted). The
-   **Publish add-on image** workflow builds both architectures, signs them, and publishes the
-   multi-arch tag. It fails rather than publishing if the release name and the version disagree.
+   **Publish add-on image** workflow builds both architectures and publishes the multi-arch tag. It fails rather than publishing if the release name and the version disagree.
 3. Nothing else: the add-on store picks the new version up from the repository.
 
 Two things are worth knowing:

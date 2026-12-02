@@ -101,7 +101,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
-      id-token: write # Cosign signs without a key, using GitHub's OIDC token.
       packages: write
     strategy:
       fail-fast: false
@@ -121,6 +120,13 @@ jobs:
       - name: Build and push
         uses: home-assistant/builder/actions/build-image@2026.09.0
         with:
+          # Signing is off throughout. Cosign's keyless signatures go into the
+          # public Rekor log, which rejects a second equivalent entry: the 0.1.5
+          # release published every tag and then failed the job on a duplicate,
+          # and no retry can clear that. Nothing verifies these signatures —
+          # the Supervisor pulls the image and runs it — so they were cost
+          # without benefit.
+          cosign: "false"
           arch: ${{ matrix.arch }}
           image: ${{ matrix.image }}
           image-tags: ${{ needs.init.outputs.tags }}
@@ -147,7 +153,6 @@ jobs:
     needs: [init, build]
     runs-on: ubuntu-latest
     permissions:
-      id-token: write
       packages: write
     steps:
       - name: Publish
@@ -159,6 +164,7 @@ jobs:
         continue-on-error: true
         uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.09.0
         with:
+          cosign: "false"
           architectures: ${{ env.ARCHITECTURES }}
           image-name: ${{ env.IMAGE_NAME }}
           image-tags: ${{ needs.init.outputs.tags }}
@@ -168,6 +174,7 @@ jobs:
         if: steps.publish.outcome == 'failure'
         uses: home-assistant/builder/actions/publish-multi-arch-manifest@2026.09.0
         with:
+          cosign: "false"
           architectures: ${{ env.ARCHITECTURES }}
           image-name: ${{ env.IMAGE_NAME }}
           image-tags: ${{ needs.init.outputs.tags }}
