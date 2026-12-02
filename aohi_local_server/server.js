@@ -101,6 +101,12 @@ const vlog = (...a) => { if (VERBOSE) log(...a); };
 // Assistant's own location name", which is right far more often than not.
 const WEATHER_CITY = String(pickAdvanced('weather_city', 'WEATHER_CITY', '') || '');
 const WEATHER_ENTITY = String(pick('weather_entity', 'WEATHER_ENTITY', '') || '');
+// Debugging aids for the display: one forced weatherapi code, or a sweep
+// through all of them. Both are off by default and change nothing until set.
+const CONDITION_OVERRIDE = String(
+  pickAdvanced('condition_override', 'CONDITION_OVERRIDE', '') || '');
+const CONDITION_SWEEP = String(
+  pickAdvanced('condition_sweep', 'CONDITION_SWEEP', false)) === 'true';
 
 /**
  * Home Assistant's API. As an add-on the Supervisor proxies it and supplies the
@@ -116,11 +122,15 @@ const HA_BASE = SUPERVISOR_TOKEN
 const HA_TOKEN = SUPERVISOR_TOKEN || containerEnv('HA_TOKEN');
 const weather = createWeather({
   baseUrl: HA_BASE, token: HA_TOKEN, entityId: WEATHER_ENTITY, city: WEATHER_CITY, log, vlog,
+  conditionOverride: CONDITION_OVERRIDE, conditionSweep: CONDITION_SWEEP,
 });
 if (HA_TOKEN) {
-  // Worth saying out loud: under s6 the token is only visible in the directory,
-  // so "in the environment" is the unusual case and the interesting one.
-  log(`Home Assistant API access: token from ${process.env.SUPERVISOR_TOKEN ? 'the environment' : S6_ENV_DIR}`);
+  // Worth saying out loud, and worth getting right: under s6 the token is only
+  // visible in the directory, so "in the environment" is the interesting case.
+  // A plain Docker run has neither and supplies HA_TOKEN instead.
+  const source = process.env.SUPERVISOR_TOKEN ? 'the environment'
+    : (SUPERVISOR_TOKEN ? S6_ENV_DIR : 'HA_TOKEN');
+  log(`Home Assistant API access: token from ${source}`);
 }
 
 // The clock's zone rides along in the weather response, but clock.js owns the
