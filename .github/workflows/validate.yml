@@ -37,6 +37,24 @@ jobs:
         run: npm run syntax
         working-directory: aohi_local_server
 
+  test:
+    name: Test (node --test)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: ["20", "22"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node-version }}
+      - name: Install dependencies
+        run: npm ci
+        working-directory: aohi_local_server
+      - name: Test
+        run: npm test
+        working-directory: aohi_local_server
+
   build:
     name: Build and boot
     runs-on: ubuntu-latest

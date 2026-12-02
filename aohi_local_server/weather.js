@@ -78,8 +78,10 @@ const round1 = (n) => Math.round(n * 10) / 10;
  *                               location name.
  * @param {Function} opts.log
  * @param {Function} opts.vlog
+ * @param {number} [opts.refreshMs] Next refresh delay; the default is never
+ *                                  shortened outside tests.
  */
-function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
+function createWeather({ baseUrl, token, entityId, city, log, vlog, refreshMs = REFRESH_MS }) {
   const enabled = Boolean(baseUrl && token);
   let location = null;
   let chosen = entityId || '';
@@ -173,7 +175,7 @@ function createWeather({ baseUrl, token, entityId, city, log, vlog }) {
       if (lastError) log('weather from Home Assistant is back.');
       else vlog(`weather from Home Assistant: ${reading.condition.text}, ${reading.temp_c}°C`);
       lastError = '';
-      schedule(REFRESH_MS);
+      schedule(refreshMs);
     } catch (err) {
       // Logged once per distinct failure rather than every retry: a weather
       // integration that stays down would otherwise fill the log daily.
