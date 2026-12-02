@@ -26,6 +26,7 @@ const { execFileSync } = require('child_process');
 const { WebSocketServer } = require('ws');
 const mqtt = require('./mqtt');
 const { createWeather } = require('./weather');
+const { createClock, HA_TIMEZONE, zoneOffset } = require('./clock');
 const { containerEnv, S6_ENV_DIR } = require('./s6env');
 
 /**
@@ -124,74 +125,21 @@ const weather = createWeather({
   conditionOverride: CONDITION_OVERRIDE, conditionSweep: CONDITION_SWEEP,
 });
 if (HA_TOKEN) {
-  // Worth saying out loud: under s6 the token is only visible in the directory,
-  // so "in the environment" is the unusual case and the interesting one.
-  log(`Home Assistant API access: token from ${process.env.SUPERVISOR_TOKEN ? 'the environment' : S6_ENV_DIR}`);
+  // Worth saying out loud, and worth getting right: under s6 the token is only
+  // visible in the directory, so "in the environment" is the interesting case.
+  // A plain Docker run has neither and supplies HA_TOKEN instead.
+  const source = process.env.SUPERVISOR_TOKEN ? 'the environment'
+    : (SUPERVISOR_TOKEN ? S6_ENV_DIR : 'HA_TOKEN');
+  log(`Home Assistant API access: token from ${source}`);
 }
 
-/**
- * The charger's on-screen clock. It gets UTC from /time/second and the zone
- * from the time_zone/zone_offset fields of /weather/current; despite where they
- * travel, they have nothing to do with weather.
- *
- * The default, "Home Assistant timezone", follows Home Assistant: its API if it
- * has answered yet, else the TZ the Supervisor sets for every add-on.
- */
-const HA_TIMEZONE = 'Home Assistant timezone';
-let loggedTimezone = '';
-let warnedTimezone = '';
-
-/** Whether Node.js knows this zone, which is what the clock needs from it. */
-function isTimeZone(timeZone) {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Home Assistant's own zone, and UTC only when even that is unusable. */
-function homeTimezone() {
-  const zone = weather.timeZone() || containerEnv('TZ') || 'UTC';
-  return isTimeZone(zone) ? zone : 'UTC';
-}
-
-function resolveTimezone() {
-  const wanted = String(pickAdvanced('timezone', 'TIMEZONE', HA_TIMEZONE));
-  const chosen = Boolean(wanted) && wanted !== HA_TIMEZONE;
-  let zone = chosen && isTimeZone(wanted) ? wanted : '';
-  if (!zone) {
-    // Anything that is not a zone the clock can use follows Home Assistant,
-    // which is what that default means. A label reworded in config.yaml is
-    // therefore harmless rather than an hour wrong, and is reported once.
-    if (chosen && warnedTimezone !== wanted) {
-      warnedTimezone = wanted;
-      log(`time zone "${wanted}" is not an IANA zone; following Home Assistant.`);
-    }
-    zone = homeTimezone();
-  }
-  if (zone !== loggedTimezone) {
-    loggedTimezone = zone;
-    log(`charger clock time zone: ${zone} (UTC offset ${zoneOffset(zone)} s)`);
-  }
-  return zone;
-}
-
-/**
- * Seconds east of UTC in the chosen zone right now. Worked out per request
- * rather than configured, so the clock follows daylight saving changes.
- */
-function zoneOffset(timeZone, at = new Date()) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone, hourCycle: 'h23',
-    year: 'numeric', month: 'numeric', day: 'numeric',
-    hour: 'numeric', minute: 'numeric', second: 'numeric',
-  }).formatToParts(at).map((p) => [p.type, Number(p.value)]));
-  const wall = Date.UTC(parts.year, parts.month - 1, parts.day,
-    parts.hour, parts.minute, parts.second);
-  return Math.round((wall - Math.floor(at.getTime() / 1000) * 1000) / 1000);
-}
+// The clock's zone rides along in the weather response, but clock.js owns the
+// rules. The default, "Home Assistant timezone", follows Home Assistant: its API
+// if it has answered yet, else the TZ the Supervisor sets for every add-on.
+const clock = createClock({
+  homeZone: () => weather.timeZone(),
+  log,
+});
 
 // Guessing wrong here is expensive: the address below is what gets written into
 // a charger over Bluetooth, and only a factory reset takes it back.
@@ -415,7 +363,8 @@ function bootstrapHandler(req, res) {
     } else if (url.includes('/weather/current')) {
       // The clock's zone rides along in this response, exactly as it does in the
       // cloud's, even though it has nothing to do with the weather.
-      const timeZone = resolveTimezone();
+      const timeZone = clock.resolveTimezone(
+        pickAdvanced('timezone', 'TIMEZONE', HA_TIMEZONE));
       payload = { code: 0, msg: 'ok', data: {
         ...weather.snapshot(), time_zone: timeZone, zone_offset: zoneOffset(timeZone) } };
 

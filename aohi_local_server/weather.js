@@ -132,9 +132,12 @@ function parseOverride(value, log) {
  * @param {boolean} opts.conditionSweep    Cycle weatherapi's codes on the display.
  * @param {Function} opts.log
  * @param {Function} opts.vlog
+ * @param {number} [opts.refreshMs] Next refresh delay; the default is never
+ *                                  shortened outside tests.
  */
 function createWeather({
-  baseUrl, token, entityId, city, log, vlog, conditionOverride, conditionSweep,
+  baseUrl, token, entityId, city, log, vlog,
+  conditionOverride, conditionSweep, refreshMs = REFRESH_MS,
 }) {
   const enabled = Boolean(baseUrl && token);
   const override = parseOverride(conditionOverride, log);
@@ -232,7 +235,7 @@ function createWeather({
       if (lastError) log('weather from Home Assistant is back.');
       else vlog(`weather from Home Assistant: ${reading.condition.text}, ${reading.temp_c}°C`);
       lastError = '';
-      schedule(REFRESH_MS);
+      schedule(refreshMs);
     } catch (err) {
       // Logged once per distinct failure rather than every retry: a weather
       // integration that stays down would otherwise fill the log daily.
