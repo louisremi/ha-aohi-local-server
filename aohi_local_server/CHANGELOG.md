@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.5
+
+**Two debugging options for the charger's display, `condition_override` and `condition_sweep`.**
+A charger sent weatherapi's 1135 (Fog) at night drew a bright sun. That points at the firmware
+ignoring both `icon` and `text` and picking its glyph from `code` with a table of its own — one that
+may only have a handful of entries. Finding them one release at a time would take a while, so
+`advanced.condition_sweep` walks all sixteen codes in one go, one every ten seconds, and shows the
+code where the city normally is so every frame of a filmed display labels itself. It is a
+diagnostic: turn it off when the display has been filmed.
+
+`advanced.condition_override` pins a single code instead. `1189` forces Moderate rain with
+weatherapi's own text; `1189:Sunny` forces the same code with a text you choose. Sending one code
+under two texts is what separates "the firmware reads `code`" from "it reads `text`".
+
+Both are blank or off by default, and leaving them alone changes nothing.
+
+
 ## 0.1.4
 
 **Weather from Home Assistant now works as an add-on.** It was reading `SUPERVISOR_TOKEN` and `TZ`
