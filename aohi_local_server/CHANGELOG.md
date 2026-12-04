@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Documentation: which chargers this is for.** The add-on serves AOHI's WiFi chargers (`AOC-C022`).
+The 240W Smart Charger (`AOC-C025`) is Bluetooth only and is set up in the integration directly,
+with no add-on. No code change.
+
 ## 0.1.5
 
 **Two debugging options for the charger's display, `condition_override` and `condition_sweep`.**
