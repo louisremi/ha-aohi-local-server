@@ -47,6 +47,18 @@ keeps working when AOHI's servers or your internet connection are unavailable.
 
 It is **entirely optional**. The integration works fine against the cloud without it.
 
+### Which chargers
+
+Only AOHI's **WiFi** chargers can use it, such as the Future AI 280W Smart Desktop Charger
+(`AOC-C022`): this add-on stands in for the cloud they connect to over WiFi.
+
+The **240W Smart Charger (`AOC-C025`) has no WiFi** and never connects to a server; the AOHI app
+drives it over Bluetooth. It needs no add-on at all: the
+[AOHI Smart Charger integration](https://github.com/louisremi/ha-aohi-charger) talks to it
+directly, through a Bluetooth adapter or an
+[ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html) near it. Don't try
+to provision it with the tool below; it has nothing to point anywhere.
+
 ## Before you start — this is not reversible in place
 
 Pointing a charger at this add-on means **reprovisioning it over Bluetooth**, and afterwards it
